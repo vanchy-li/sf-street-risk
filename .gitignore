@@ -1,0 +1,4 @@
+# raw downloads are large (~250 MB); recreate with: python download_data.py
+data/raw/
+__pycache__/
+.DS_Store

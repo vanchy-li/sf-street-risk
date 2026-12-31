@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who bears street risk? · Older pedestrian risk explorer · Vanchy Li</title>
+<meta name="claude:search" content="An interactive map dashboard of pedestrians killed or seriously injured in San Francisco, 2020 to 2025, comparing victims on and off the High Injury Network. Users switch between a count view and a risk-per-crossing view, filter by age, injury and year, follow a three-step guided tour, and click neighborhoods for rates with intervals. Dark asphalt header, warm white body, Leaflet map with teal network lines, orange markers and purple neighborhood shading. A street safety explorer.">
+
+<meta name="description" content="Explore where older pedestrians are killed or seriously injured in San Francisco, on and off the High Injury Network, by count and by risk per crossing (2020–2025).">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/manrope@5/latin.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/latin.css">
+<style>
+:root{--asphalt:#22262E;--asphalt-2:#2E333C;--asphalt-3:#3A404A;--paper:#FAF8F5;--chrome:#F2F2F0;--line:#E6E1DA;
+--ink:#22262E;--ink-2:#4A505B;--muted:#7A808A;--coral:#F0997B;--rust:#B4471E;--orange:#D85A30;--teal:#1B7F8C;--purple:#534AB7;
+--sans:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.5}
+a{color:inherit}
+.mono{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+
+/* top nav */
+.nav{background:var(--chrome);display:flex;align-items:center;justify-content:space-between;padding:12px 24px;border-bottom:1px solid var(--line)}
+.logo{font-weight:800;font-size:20px;text-decoration:none;letter-spacing:-.02em}.logo span{color:var(--orange)}
+.nav nav{display:flex;gap:22px}.nav nav a{text-decoration:none;color:var(--ink)}.nav nav a:hover{color:var(--rust)}
+
+/* header */
+.head{background:var(--asphalt);color:#fff;padding:20px 24px 18px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap}
+.kick{color:var(--coral)}
+.head h1{font-size:30px;font-weight:800;letter-spacing:-.035em;margin:6px 0 4px;line-height:1.05}
+.head p{margin:0;color:#C9CCD2;max-width:620px}
+.kpis{display:flex;gap:0;border-left:1px solid #474D58}
+.kpi{padding:0 18px;border-right:1px solid #474D58;min-width:120px}
+.kpi .mono{color:var(--coral);font-size:10px}
+.kpi strong{display:block;font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.kpi small{color:#AEB3BB;font-size:11px}
+
+/* tour */
+.tour{background:var(--asphalt-2);color:#DFE1E5;padding:8px 24px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tour .mono{color:#C9CCD2;margin-right:6px}
+.step{flex:1;min-width:180px;text-align:left;border:0;border-radius:4px;padding:7px 10px;background:var(--asphalt-3);color:#DFE1E5;font-size:12.5px}
+.step b{font-weight:700;margin-right:6px}
+.step[aria-pressed=true]{background:var(--orange);color:#fff}
+.skip{background:none;border:1px solid #575E69;color:#C9CCD2;border-radius:4px;padding:6px 10px}
+
+/* layout */
+.app{display:grid;grid-template-columns:230px minmax(0,1fr) 290px;min-height:640px}
+.rail{padding:16px 18px;border-right:1px solid var(--line)}
+.rail h2,.panel h2{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--rust);font-weight:500;margin:16px 0 6px}
+.rail h2:first-child,.panel h2:first-child{margin-top:0}
+.seg{display:inline-flex;border:1px solid var(--ink);border-radius:4px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:5px 11px;color:var(--ink);font-size:12.5px}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{border:1px solid #CFCAC3;background:#fff;color:var(--ink);border-radius:4px;padding:3px 9px;font-size:12px}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.years{display:flex;gap:6px;align-items:center;font-size:12.5px}
+.years select{font:inherit;padding:3px 4px;border:1px solid #CFCAC3;border-radius:4px;background:#fff}
+.layer{display:flex;gap:8px;align-items:center;font-size:12.5px;margin:4px 0}
+.layer input{accent-color:var(--ink)}
+.hint{font-size:11.5px;color:var(--muted);margin-top:4px}
+
+.center{padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.mapwrap{position:relative;flex:1;min-height:470px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+#map{position:absolute;inset:0;background:#E3E6EA}
+.note{position:absolute;top:12px;left:12px;z-index:500;max-width:330px;background:var(--asphalt);color:#fff;border-radius:6px;padding:10px 12px;font-size:13px;line-height:1.45}
+.note .mono{color:var(--coral);font-size:10px;display:block;margin-bottom:2px}
+.legend{position:absolute;bottom:12px;left:12px;z-index:500;background:rgba(250,248,245,.95);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:12px;max-width:260px}
+.legend .row{display:flex;align-items:center;gap:7px;margin:3px 0}
+.sw-line{width:18px;height:3px;background:var(--teal)}
+.sw-dot{width:10px;height:10px;border-radius:50%;background:var(--teal);border:1.5px solid #fff;box-shadow:0 0 0 1px var(--teal)}
+.sw-tri{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:11px solid var(--orange)}
+.ramp{height:9px;border-radius:2px;margin:4px 0 2px}
+.ramp-lab{display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-2)}
+.tri-icon div{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:11px solid var(--orange);filter:drop-shadow(0 0 .6px #000) drop-shadow(0 0 .6px #000)}
+.leaflet-container{font-family:var(--sans)}
+.leaflet-tooltip{font-family:var(--sans);font-size:12px}
+
+.tablewrap{border:1px solid var(--line);border-radius:6px;background:#fff}
+.tabs{display:flex;gap:16px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:2px 0;color:var(--muted);font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;border-bottom:2px solid transparent}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.tabs .dl{margin-left:auto;color:var(--rust)}
+.tscroll{max-height:230px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{position:sticky;top:0;background:#fff;text-align:left;font-weight:600;color:var(--ink-2);padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th button{border:0;background:none;padding:0;font-weight:600;color:inherit}
+td{padding:5px 10px;border-bottom:1px solid #F1EDE7;white-space:nowrap}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr.click{cursor:pointer}tbody tr.click:hover{background:#FBF4EF}
+tr.sel{background:#FBEDE5}
+.flag{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--purple);margin-right:6px}
+.tnote{font-size:11.5px;color:var(--muted);padding:6px 12px}
+
+.panel{padding:16px 18px;border-left:1px solid var(--line)}
+.panel h3{font-size:19px;font-weight:700;letter-spacing:-.02em;margin:0 0 8px}
+.stat{display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:13px;margin:6px 0 10px}
+.stat dt{color:var(--ink-2)}.stat dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.bars .b{display:grid;grid-template-columns:52px 1fr 26px;align-items:center;gap:6px;font-size:12px;margin:4px 0}
+.bars .track{height:9px;background:#EFEBE5;border-radius:2px;overflow:hidden}
+.bars .fill{height:100%;background:#8A909A}.bars .fill.old{background:var(--orange)}
+.howto li{margin:6px 0;font-size:13px;color:var(--ink-2)}
+.caveat{border-top:1px solid var(--line);padding-top:10px;margin-top:12px;font-size:12px;color:var(--muted)}
+
+.foot{background:var(--chrome);border-top:1px solid var(--line);padding:16px 24px;display:grid;grid-template-columns:2fr 1fr;gap:24px;font-size:12.5px;color:var(--ink-2)}
+.foot h2{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--rust);font-weight:500;margin:0 0 6px}
+.foot ul{margin:0;padding-left:18px}.foot li{margin:3px 0}
+
+@media (max-width:1100px){.app{grid-template-columns:210px minmax(0,1fr)}.panel{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}}
+@media (max-width:760px){.app{grid-template-columns:1fr}.rail{border-right:0;border-bottom:1px solid var(--line)}.kpis{border-left:0}.nav nav{display:none}.foot{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<a class="sr" href="#map">Skip to map</a>
+<header class="nav">
+  <a class="logo" href="../../index.html" aria-label="Vanchy Li home">VL<span>.</span></a>
+  <nav class="mono" aria-label="Primary"><a href="../../works.html">Research</a><a href="#method">Method</a><a href="#limits">Limits</a><a href="https://github.com/vanchy-li/sf-street-risk">GitHub</a></nav>
+</header>
+
+<section class="head">
+  <div>
+    <div class="mono kick">San Francisco · pedestrians killed or seriously injured · 2020–2025</div>
+    <h1>Who bears street risk?</h1>
+    <p>Where older pedestrians are hurt, on and off the High Injury Network, counted two ways: by number of victims and by risk per pedestrian crossing.</p>
+  </div>
+  <div class="kpis" aria-live="polite">
+    <div class="kpi"><div class="mono">Victims selected</div><strong id="k-n">–</strong><small id="k-n-sub">&nbsp;</small></div>
+    <div class="kpi"><div class="mono">Hit off the HIN</div><strong id="k-off">–</strong><small id="k-off-sub">&nbsp;</small></div>
+    <div class="kpi"><div class="mono">Citywide rate</div><strong id="k-rate">–</strong><small>per 100M crossings</small></div>
+  </div>
+</section>
+
+<div class="tour" role="group" aria-label="Guided tour">
+  <span class="mono">Guided tour</span>
+  <button class="step" data-step="0" aria-pressed="false"><b>1</b>Count view: where crashes pile up</button>
+  <button class="step" data-step="1" aria-pressed="false"><b>2</b>Filter to 75+: more fall off the HIN</button>
+  <button class="step" data-step="2" aria-pressed="false"><b>3</b>Rate view: the outer city is riskiest</button>
+  <button class="skip" id="skip">Explore freely</button>
+</div>
+
+<main class="app">
+  <aside class="rail" aria-label="Filters">
+    <h2>Lens</h2>
+    <div class="seg" role="group" aria-label="Lens">
+      <button id="lens-count" aria-pressed="true">Count</button><button id="lens-rate" aria-pressed="false">Risk per crossing</button>
+    </div>
+    <div class="hint" id="lens-hint">Victims as points, with the High Injury Network.</div>
+    <h2>Age at crash</h2>
+    <div class="chips" id="ages" role="group" aria-label="Age groups">
+      <button class="chip" data-g="u18" aria-pressed="true">Under 18</button><button class="chip" data-g="18-64" aria-pressed="true">18–64</button>
+      <button class="chip" data-g="65-74" aria-pressed="true">65–74</button><button class="chip" data-g="75+" aria-pressed="true">75+</button>
+    </div>
+    <div class="chips" style="margin-top:6px"><button class="chip" id="age-all" aria-pressed="false">All</button><button class="chip" id="age-old" aria-pressed="false">65+ only</button></div>
+    <h2>Injury</h2>
+    <div class="chips" role="group" aria-label="Injury severity">
+      <button class="chip" data-s="0" aria-pressed="true">Severe</button><button class="chip" data-s="1" aria-pressed="true">Fatal</button>
+    </div>
+    <h2>Years</h2>
+    <div class="years"><label class="sr" for="y0">From year</label><select id="y0"></select><span>to</span><label class="sr" for="y1">To year</label><select id="y1"></select></div>
+    <div class="hint">Risk-per-crossing exposure assumes the full six years.</div>
+    <h2>Background</h2>
+    <label class="layer"><input type="radio" name="bg" value="none" checked> Plain</label>
+    <label class="layer"><input type="radio" name="bg" value="share"> Share of residents 65+</label>
+    <label class="layer"><input type="radio" name="bg" value="dens"> Residents 65+ per km²</label>
+    <h2>Layers</h2>
+    <label class="layer"><input type="checkbox" id="ly-hin" checked> 2024 High Injury Network</label>
+    <label class="layer"><input type="checkbox" id="ly-pts" checked> Victims (count lens)</label>
+  </aside>
+
+  <section class="center">
+    <div class="mapwrap">
+      <div id="map" role="application" aria-label="Map of San Francisco"></div>
+      <div class="note" id="note" hidden><span class="mono" id="note-k"></span><span id="note-t"></span></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="tablewrap">
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="nh">Neighborhoods</button>
+        <button role="tab" aria-selected="false" data-tab="corr">HIN corridors</button>
+        <button role="tab" aria-selected="false" data-tab="age">Age groups</button>
+        <button class="dl" id="dl">Download CSV ↓</button>
+      </div>
+      <div class="tscroll" id="tbody"></div>
+      <div class="tnote" id="tnote"></div>
+    </div>
+  </section>
+
+  <aside class="panel" id="panel" aria-live="polite"></aside>
+</main>
+
+<footer class="foot">
+  <div>
+    <h2 id="method">Method</h2>
+    <ul>
+      <li>Pedestrian victims with a severe or fatal injury, 2020–2025, from SFPD crash reports (DataSF, Victims Involved). Ages grouped at time of crash.</li>
+      <li>On the HIN = crash point within 25 m of a 2024 High Injury Network segment (DataSF / SFDPH).</li>
+      <li>Risk per crossing = victims at an intersection ÷ estimated pedestrian crossings (SFMTA pedestrian volume model × 6 years), summed by Analysis Neighborhood. Only crashes within 30 m of a modelled intersection count; intervals use Byar's approximation to the exact Poisson interval.</li>
+      <li>Background: ACS 2019–2023 table B01001 on Census 2023 cartographic tracts. Data accessed <span id="acc"></span>. Code: <a href="https://github.com/vanchy-li/sf-street-risk">github.com/vanchy-li/sf-street-risk</a>.</li>
+    </ul>
+  </div>
+  <div>
+    <h2 id="limits">Limits</h2>
+    <ul>
+      <li>Police reports undercount severe injuries.</li>
+      <li>The 2024 HIN is built from 2020–2024 injuries, so on-network shares for those years are inflated.</li>
+      <li>Crossing volumes are 2011 estimates for all ages.</li>
+      <li>Small counts: read intervals, not ranks.</li>
+    </ul>
+    <p style="margin:10px 0 0">Vanchy Li · Geospatial researcher</p>
+  </div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const DATA = /*__DATA__*/null;
+const C = DATA.ptCols, P = DATA.pts.map(r => Object.fromEntries(C.map((c, i) => [c, r[i]])));
+const GLAB = {"u18": "Under 18", "18-64": "18–64", "65-74": "65–74", "75+": "75+"}, GROUPS = Object.keys(GLAB);
+const OLD = new Set(["65-74", "75+"]);
+const S = {lens: "count", ages: new Set(GROUPS), sev: new Set([0, 1]), y0: 2020, y1: 2025, bg: "none", hin: true, pts: true, sel: null, tab: "nh", sort: ["rate", -1], step: null};
+const $ = id => document.getElementById(id);
+const fmt = (x, d = 1) => (x == null || !isFinite(x)) ? "–" : x.toFixed(d);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const titleCase = s => String(s || "").toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+
+/* Byar's approximation to the exact Poisson 95% interval */
+function pois(k) {
+  const z = 1.96;
+  const lo = k === 0 ? 0 : k * Math.pow(1 - 1 / (9 * k) - z / (3 * Math.sqrt(k)), 3);
+  const hi = (k + 1) * Math.pow(1 - 1 / (9 * (k + 1)) + z / (3 * Math.sqrt(k + 1)), 3);
+  return [lo, hi];
+}
+
+const inSel = p => S.ages.has(p.grp) && S.sev.has(p.fatal) && p.year >= S.y0 && p.year <= S.y1;
+const NH = DATA.nh.features.map(f => f.properties), EXP_TOTAL = NH.reduce((a, n) => a + n.exp, 0);
+
+function compute() {
+  const sel = P.filter(inSel);
+  const off = sel.filter(p => !p.on_hin).length;
+  const atInt = sel.filter(p => p.int).length;
+  const city = atInt / EXP_TOTAL;
+  const nh = {};
+  NH.forEach(n => nh[n.nhood] = {name: n.nhood, exp: n.exp, n: 0, k: 0, off: 0});
+  sel.forEach(p => { const r = nh[p.nh]; if (!r) return; r.n++; if (p.int) r.k++; if (!p.on_hin) r.off++; });
+  Object.values(nh).forEach(r => {
+    r.rate = r.exp > 0 ? r.k / r.exp : null;
+    const [lo, hi] = pois(r.k); r.lo = r.exp > 0 ? lo / r.exp : null; r.hi = r.exp > 0 ? hi / r.exp : null;
+    r.above = r.lo != null && r.lo > city && r.k > 0;
+  });
+  return {sel, off, atInt, city, nh};
+}
+
+/* ---------- map ---------- */
+const map = L.map("map", {zoomControl: false, attributionControl: true, minZoom: 11, maxZoom: 17, zoomSnap: .25});
+L.control.zoom({position: "topright"}).addTo(map);
+map.attributionControl.setPrefix("Leaflet").addAttribution("DataSF · SFMTA · US Census");
+const tractsLayer = L.geoJSON(DATA.tracts, {style: () => ({color: "#FFFFFF", weight: .6, fillColor: "#FBFAF8", fillOpacity: 1}), interactive: false}).addTo(map);
+const nhLayer = L.geoJSON(DATA.nh, {
+  style: () => ({color: "#9AA0AA", weight: .8, fillOpacity: 0}),
+  onEachFeature: (f, l) => { l.on("click", () => select(f.properties.nhood)); l.bindTooltip(f.properties.nhood, {sticky: true}); }
+}).addTo(map);
+const HOME = () => map.fitBounds(nhLayer.getBounds(), {padding: [10, 10]});
+HOME();
+const hinLayer = L.geoJSON(DATA.hin, {style: {color: "#1B7F8C", weight: 1.6, opacity: .85}, interactive: false}).addTo(map);
+const ptLayer = L.layerGroup().addTo(map);
+const tri = L.divIcon({className: "tri-icon", html: "<div></div>", iconSize: [12, 11], iconAnchor: [6, 6]});
+
+const SHARE_STOPS = [0, 10, 20, 30, 40], DENS_STOPS = [0, 1000, 3000, 10000, 30000];
+const GREYS = ["#F4F3F1", "#DAD8D4", "#B9B6B0", "#8F8C86", "#66635E"];
+const PURPLES = ["#F1EFFB", "#CECBF6", "#AFA9EC", "#7F77DD", "#534AB7", "#3C3489"];
+const step = (v, stops, cols) => { let i = 0; while (i < stops.length - 1 && v >= stops[i + 1]) i++; return cols[i]; };
+
+function drawMap(R) {
+  tractsLayer.setStyle(f => {
+    let fill = "#FBFAF8";
+    if (S.bg === "share" && f.properties.share != null) fill = step(f.properties.share, SHARE_STOPS, GREYS);
+    if (S.bg === "share" && f.properties.share == null) fill = "#EFEFEF";
+    if (S.bg === "dens") fill = step(f.properties.dens, DENS_STOPS, GREYS);
+    return {color: "#FFFFFF", weight: .6, fillColor: fill, fillOpacity: 1};
+  });
+  const rmax = Math.max(1.5, ...Object.values(R.nh).map(r => r.rate || 0));
+  nhLayer.setStyle(f => {
+    const r = R.nh[f.properties.nhood], isSel = S.sel === f.properties.nhood;
+    if (S.lens === "rate") {
+      const v = r && r.rate != null ? r.rate : 0;
+      return {color: r && r.above ? "#111" : (isSel ? "#D85A30" : "#FFFFFF"), weight: r && r.above ? 2.2 : (isSel ? 2.5 : .8),
+              fillColor: PURPLES[Math.min(5, Math.floor(v / rmax * 5.999))], fillOpacity: S.bg === "none" ? .9 : .78};
+    }
+    return {color: isSel ? "#D85A30" : "#9AA0AA", weight: isSel ? 2.5 : .8, fillOpacity: 0};
+  });
+  S.lens === "rate" ? hinLayer.setStyle({weight: 1, opacity: .55}) : hinLayer.setStyle({weight: 1.6, opacity: .85});
+  S.hin ? hinLayer.addTo(map) : hinLayer.remove();
+  ptLayer.clearLayers();
+  if (S.lens === "count" && S.pts) {
+    R.sel.slice().sort((a, b) => b.on_hin - a.on_hin).forEach(p => {
+      const tip = `<b>${p.fatal ? "Killed" : "Severely injured"}</b>, age ${p.age}, ${p.year}<br>${esc(titleCase(p.rd1))} &amp; ${esc(titleCase(p.rd2))}<br>${p.on_hin ? "On" : "Off"} the HIN`;
+      const m = p.on_hin
+        ? L.circleMarker([p.lat, p.lon], {radius: 4, color: "#fff", weight: 1, fillColor: "#1B7F8C", fillOpacity: .95})
+        : L.marker([p.lat, p.lon], {icon: tri, keyboard: false, zIndexOffset: 500});
+      m.bindTooltip(tip).on("click", () => p.nh && select(p.nh)); m.addTo(ptLayer);
+    });
+  }
+  drawLegend(rmax);
+}
+
+function drawLegend(rmax) {
+  let h = "";
+  if (S.lens === "count") {
+    h += `<div class="row"><span class="sw-line"></span>2024 High Injury Network</div>
+          <div class="row"><span class="sw-dot"></span>Victim on the HIN</div>
+          <div class="row"><span class="sw-tri"></span>Victim off the HIN</div>`;
+  } else {
+    h += `<div><b style="font-weight:600">Victims per 100M crossings</b></div>
+          <div class="ramp" style="background:linear-gradient(90deg,${PURPLES.join(",")})"></div>
+          <div class="ramp-lab"><span>0</span><span>${fmt(rmax / 2)}</span><span>${fmt(rmax)}</span></div>
+          <div class="row" style="margin-top:6px"><span style="width:14px;height:10px;border:2px solid #111"></span>Above citywide rate (95% interval)</div>`;
+  }
+  if (S.bg !== "none") {
+    const stops = S.bg === "share" ? ["0", "10", "20", "30", "40%+"] : ["0", "1k", "3k", "10k", "30k"];
+    h += `<div style="margin-top:6px;border-top:1px solid #E6E1DA;padding-top:5px">${S.bg === "share" ? "Share of residents 65+" : "Residents 65+ per km²"}</div>
+          <div class="ramp" style="background:linear-gradient(90deg,${GREYS.join(",")})"></div><div class="ramp-lab">${stops.map(s => `<span>${s}</span>`).join("")}</div>`;
+  }
+  $("legend").innerHTML = h;
+}
+
+/* ---------- KPIs, panel, table ---------- */
+function drawKpis(R) {
+  const n = R.sel.length;
+  $("k-n").textContent = n.toLocaleString();
+  const ag = GROUPS.filter(g => S.ages.has(g));
+  $("k-n-sub").textContent = ag.length === 4 ? "all ages" : ag.map(g => GLAB[g]).join(", ");
+  $("k-off").textContent = n ? fmt(100 * R.off / n, 1) + "%" : "–";
+  $("k-off-sub").textContent = `${R.off} of ${n} victims`;
+  $("k-rate").textContent = fmt(R.city, 2);
+}
+
+function drawPanel(R) {
+  const el = $("panel");
+  if (!S.sel) {
+    el.innerHTML = `<h2>How to read this</h2><h3>Two ways to count risk</h3>
+      <ul class="howto"><li><b>Count</b> shows each victim. The High Injury Network (teal) is drawn where severe crashes pile up.</li>
+      <li><b>Risk per crossing</b> divides victims by how many people cross there, so quiet streets are not hidden by low counts.</li>
+      <li>Click a neighborhood or a point for details. Use the age chips to compare groups.</li></ul>
+      <div class="caveat">Start with the guided tour above for the three main findings.</div>`;
+    return;
+  }
+  const r = R.nh[S.sel]; if (!r) return;
+  const all = P.filter(p => p.nh === S.sel && S.sev.has(p.fatal) && p.year >= S.y0 && p.year <= S.y1);
+  const byG = GROUPS.map(g => [g, all.filter(p => p.grp === g).length]);
+  const mx = Math.max(1, ...byG.map(x => x[1]));
+  el.innerHTML = `<h2>Selected neighborhood</h2><h3>${esc(r.name)}</h3>
+    <dl class="stat"><dt>Victims (selection)</dt><dd>${r.n}</dd>
+      <dt>On / off the HIN</dt><dd>${r.n - r.off} / ${r.off}</dd>
+      <dt>At a modelled intersection</dt><dd>${r.k}</dd>
+      <dt>Rate per 100M crossings</dt><dd>${fmt(r.rate, 2)}</dd>
+      <dt>95% interval</dt><dd>${fmt(r.lo, 2)}–${fmt(r.hi, 2)}</dd>
+      <dt>Citywide rate</dt><dd>${fmt(R.city, 2)}</dd></dl>
+    <h2>Victims by age (all ages)</h2><div class="bars">${byG.map(([g, v]) => `<div class="b"><span>${GLAB[g]}</span><span class="track"><span class="fill ${OLD.has(g) ? "old" : ""}" style="width:${100 * v / mx}%;display:block"></span></span><span>${v}</span></div>`).join("")}</div>
+    <div class="caveat">${r.k < 5 ? "Fewer than 5 victims at intersections: the interval is wide, so treat the rate as rough. " : ""}${r.above ? "The whole interval sits above the citywide rate." : "The interval overlaps the citywide rate."}</div>
+    <button class="chip" style="margin-top:10px" id="clear">Clear selection</button>`;
+  $("clear").onclick = () => select(null);
+}
+
+let tableRows = [];
+function drawTable(R) {
+  const tb = $("tbody");
+  if (S.tab === "nh") {
+    const [key, dir] = S.sort;
+    tableRows = Object.values(R.nh).filter(r => r.exp > 0).sort((a, b) => ((a[key] ?? -1) > (b[key] ?? -1) ? 1 : -1) * dir);
+    const th = (k, lab, num) => `<th class="${num ? "num" : ""}"><button data-sort="${k}">${lab}${S.sort[0] === k ? (S.sort[1] < 0 ? " ↓" : " ↑") : ""}</button></th>`;
+    tb.innerHTML = `<table><thead><tr>${th("name", "Neighborhood")}${th("n", "Victims", 1)}${th("off", "Off HIN", 1)}${th("k", "At intersections", 1)}${th("rate", "Rate /100M", 1)}<th class="num">95% interval</th></tr></thead><tbody>
+      ${tableRows.map(r => `<tr class="click ${S.sel === r.name ? "sel" : ""}" data-nh="${esc(r.name)}" tabindex="0"><td>${r.above ? '<span class="flag" title="Above citywide rate"></span>' : ""}${esc(r.name)}</td><td class="num">${r.n}</td><td class="num">${r.off}</td><td class="num">${r.k}</td><td class="num">${fmt(r.rate, 2)}</td><td class="num">${fmt(r.lo, 2)}–${fmt(r.hi, 2)}</td></tr>`).join("")}</tbody></table>`;
+    $("tnote").textContent = "Follows the filters. Purple dot: whole 95% interval above the citywide rate. Click a row to select it on the map.";
+    tb.querySelectorAll("[data-sort]").forEach(b => b.onclick = () => { const k = b.dataset.sort; S.sort = [k, S.sort[0] === k ? -S.sort[1] : (k === "name" ? 1 : -1)]; render(); });
+    tb.querySelectorAll("tr[data-nh]").forEach(tr => { const go = () => select(tr.dataset.nh, true); tr.onclick = go; tr.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
+  } else if (S.tab === "corr") {
+    tb.innerHTML = `<table><thead><tr><th>HIN corridor</th><th class="num">Miles</th><th class="num">Pedestrian victims</th><th class="num">Aged 65+</th><th class="num">65+ killed</th><th class="num">65+ per mile</th></tr></thead><tbody>
+      ${DATA.corridors.map(r => `<tr><td>${esc(titleCase(r[0]))}</td><td class="num">${fmt(r[1])}</td><td class="num">${r[2]}</td><td class="num">${r[3]}</td><td class="num">${r[4]}</td><td class="num">${fmt(r[5], 2)}</td></tr>`).join("")}</tbody></table>`;
+    $("tnote").textContent = "Top 15 HIN corridors by victims aged 65+, 2020–2025 (fixed; does not follow the filters). Counts are small; one crash changes the order.";
+  } else {
+    tb.innerHTML = `<table><thead><tr><th>Age group</th><th class="num">Victims</th><th class="num">Off HIN</th><th class="num">95% interval</th><th class="num">HIN vs off-HIN risk per crossing</th><th class="num">95% interval</th></tr></thead><tbody>
+      ${DATA.ages.map(r => `<tr><td>${esc(r[0])}</td><td class="num">${r[1]}</td><td class="num">${fmt(r[2], 0)}%</td><td class="num">${fmt(r[3], 0)}–${fmt(r[4], 0)}%</td><td class="num">${fmt(r[5], 2)}×</td><td class="num">${fmt(r[6], 2)}–${fmt(r[7], 2)}</td></tr>`).join("")}</tbody></table>`;
+    $("tnote").textContent = "Among adults, the share hit off the HIN rises with age (trend test p = 0.005), and the extra risk per crossing at HIN intersections shrinks (fixed table).";
+  }
+}
+
+function render() {
+  const R = compute();
+  drawKpis(R); drawMap(R); drawPanel(R); drawTable(R);
+  $("lens-count").setAttribute("aria-pressed", S.lens === "count"); $("lens-rate").setAttribute("aria-pressed", S.lens === "rate");
+  $("lens-hint").textContent = S.lens === "count" ? "Victims as points, with the High Injury Network." : "Neighborhoods shaded by victims per 100 million pedestrian crossings.";
+  document.querySelectorAll("#ages .chip").forEach(b => b.setAttribute("aria-pressed", S.ages.has(b.dataset.g)));
+  $("age-all").setAttribute("aria-pressed", S.ages.size === 4);
+  $("age-old").setAttribute("aria-pressed", S.ages.size === 2 && OLD.has([...S.ages][0]) && OLD.has([...S.ages][1]));
+  document.querySelectorAll("[data-s]").forEach(b => b.setAttribute("aria-pressed", S.sev.has(+b.dataset.s)));
+  document.querySelectorAll(".step").forEach(b => b.setAttribute("aria-pressed", S.step === +b.dataset.step));
+  document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-selected", S.tab === b.dataset.tab));
+}
+
+function select(name, zoom) {
+  S.sel = name;
+  if (name && zoom) nhLayer.eachLayer(l => { if (l.feature.properties.nhood === name) map.fitBounds(l.getBounds(), {maxZoom: 13.5, padding: [40, 40]}); });
+  render();
+}
+
+/* ---------- guided tour ---------- */
+const STEPS = [
+  {k: "Step 1 of 3 · Count", t: "Each mark is a pedestrian killed or seriously injured. Most sit on the High Injury Network (teal), the streets where severe crashes pile up.",
+   go: () => { S.lens = "count"; S.ages = new Set(GROUPS); S.bg = "none"; }},
+  {k: "Step 2 of 3 · Age 75+", t: "Now only victims 75 and older. About one in three was hit off the network (orange), compared with one in five adults aged 18–64.",
+   go: () => { S.lens = "count"; S.ages = new Set(["75+"]); S.bg = "share"; }},
+  {k: "Step 3 of 3 · Risk per crossing", t: "Divide victims 65+ by how many people cross. The outlined outer neighborhoods have rates above the city's: quiet streets, few walkers, high risk per crossing.",
+   go: () => { S.lens = "rate"; S.ages = new Set(["65-74", "75+"]); S.bg = "none"; }}
+];
+function goStep(i) {
+  S.step = i; S.sel = null; STEPS[i].go();
+  document.querySelector(`input[name=bg][value=${S.bg}]`).checked = true;
+  $("note").hidden = false; $("note-k").textContent = STEPS[i].k; $("note-t").textContent = STEPS[i].t;
+  HOME();
+  render();
+}
+document.querySelectorAll(".step").forEach(b => b.onclick = () => goStep(+b.dataset.step));
+$("skip").onclick = () => { S.step = null; $("note").hidden = true; render(); };
+
+/* ---------- controls ---------- */
+const leaveTour = () => { if (S.step !== null) { S.step = null; $("note").hidden = true; } };
+$("lens-count").onclick = () => { leaveTour(); S.lens = "count"; render(); };
+$("lens-rate").onclick = () => { leaveTour(); S.lens = "rate"; render(); };
+document.querySelectorAll("#ages .chip").forEach(b => b.onclick = () => { leaveTour(); const g = b.dataset.g; S.ages.has(g) ? S.ages.delete(g) : S.ages.add(g); if (!S.ages.size) S.ages.add(g); render(); });
+$("age-all").onclick = () => { leaveTour(); S.ages = new Set(GROUPS); render(); };
+$("age-old").onclick = () => { leaveTour(); S.ages = new Set(["65-74", "75+"]); render(); };
+document.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { leaveTour(); const s = +b.dataset.s; S.sev.has(s) ? S.sev.delete(s) : S.sev.add(s); if (!S.sev.size) S.sev.add(s); render(); });
+["y0", "y1"].forEach(id => { const el = $(id); for (let y = 2020; y <= 2025; y++) el.add(new Option(y, y)); el.value = id === "y0" ? 2020 : 2025;
+  el.onchange = () => { leaveTour(); S.y0 = Math.min(+$("y0").value, +$("y1").value); S.y1 = Math.max(+$("y0").value, +$("y1").value); render(); }; });
+document.querySelectorAll("input[name=bg]").forEach(r => r.onchange = () => { leaveTour(); S.bg = r.value; render(); });
+$("ly-hin").onchange = e => { S.hin = e.target.checked; render(); };
+$("ly-pts").onchange = e => { S.pts = e.target.checked; render(); };
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
+$("dl").onclick = () => {
+  let rows;
+  if (S.tab === "nh") rows = [["neighborhood", "victims", "off_hin", "at_intersections", "exposure_100M_crossings", "rate_per_100M", "lo95", "hi95", "above_city"],
+    ...tableRows.map(r => [r.name, r.n, r.off, r.k, r.exp, fmt(r.rate, 3), fmt(r.lo, 3), fmt(r.hi, 3), r.above])];
+  else if (S.tab === "corr") rows = [["corridor", "miles", "ped_ksi", "older_ksi", "older_fatal", "older_per_mile"], ...DATA.corridors];
+  else rows = [["age_group", "n_ksi", "off_hin_pct", "off_lo", "off_hi", "rate_ratio", "rr_lo", "rr_hi"], ...DATA.ages];
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"}));
+  a.download = `sf-street-risk_${S.tab}.csv`; a.click(); URL.revokeObjectURL(a.href);
+};
+$("acc").textContent = DATA.meta.accessed;
+render();
+</script>
+</body>
+</html>
