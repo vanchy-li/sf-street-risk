@@ -135,9 +135,9 @@ tr.sel{background:#FBEDE5}
 
 <div class="tour" role="group" aria-label="Guided tour">
   <span class="mono">Guided tour</span>
-  <button class="step" data-step="0" aria-pressed="false"><b>1</b>Count view: where crashes pile up</button>
-  <button class="step" data-step="1" aria-pressed="false"><b>2</b>Filter to 75+: more fall off the HIN</button>
-  <button class="step" data-step="2" aria-pressed="false"><b>3</b>Rate view: the outer city is riskiest</button>
+  <button class="step" data-step="0" aria-pressed="false"><b>1</b><span id="st0">Count view</span></button>
+  <button class="step" data-step="1" aria-pressed="false"><b>2</b><span id="st1">Compare ages</span></button>
+  <button class="step" data-step="2" aria-pressed="false"><b>3</b><span id="st2">Risk per crossing</span></button>
   <button class="skip" id="skip">Explore freely</button>
 </div>
 
@@ -417,8 +417,9 @@ function takeaway(R) {
 function render() {
   const R = compute();
   drawKpis(R); drawMap(R); drawPanel(R); drawTable(R);
-  if (S.step === null) { $("note-k").textContent = "Key takeaway · updates with your filters"; $("note-t").textContent = takeaway(R); }
-  else { $("note-k").textContent = STEPS[S.step].k; $("note-t").textContent = STEPS[S.step].t; }
+  stepLabels(R);
+  $("note-k").textContent = S.step === null ? "Key takeaway · updates with your filters" : STEPS[S.step].k + " · updates with your filters";
+  $("note-t").textContent = takeaway(R);
   $("lens-count").setAttribute("aria-pressed", S.lens === "count"); $("lens-rate").setAttribute("aria-pressed", S.lens === "rate");
   $("lens-hint").textContent = S.lens === "count" ? "Victims as points, with the High Injury Network." : "Neighborhoods shaded by victims per 100 million pedestrian crossings.";
   document.querySelectorAll("#ages .chip").forEach(b => b.setAttribute("aria-pressed", S.ages.has(b.dataset.g)));
@@ -436,14 +437,30 @@ function select(name, zoom) {
 }
 
 /* ---------- guided tour ---------- */
+/* Steps change the view but keep your age, injury and year filters;
+   their labels and the takeaway are recomputed from those filters. */
 const STEPS = [
-  {k: "Step 1 of 3 · Count", t: "Each mark is a pedestrian killed or seriously injured. Most sit on the High Injury Network (teal), the streets where severe crashes pile up.",
-   go: () => { S.lens = "count"; S.ages = new Set(GROUPS); S.bg = "none"; }},
-  {k: "Step 2 of 3 · Age 75+", t: "Now only victims 75 and older. About one in three was hit off the network (orange), compared with one in five adults aged 18–64.",
-   go: () => { S.lens = "count"; S.ages = new Set(["75+"]); S.bg = "share"; }},
-  {k: "Step 3 of 3 · Risk per crossing", t: "Divide victims 65+ by how many people cross. The outlined outer neighborhoods have rates above the city's: quiet streets, few walkers, high risk per crossing.",
-   go: () => { S.lens = "rate"; S.ages = new Set(["65-74", "75+"]); S.bg = "none"; }}
+  {k: "Step 1 of 3 · Count", go: () => { S.lens = "count"; S.bg = "none"; }},
+  {k: "Step 2 of 3 · Compare ages", go: () => { S.lens = "count"; S.bg = "share"; if (S.ages.size === 4) S.ages = new Set(["75+"]); }},
+  {k: "Step 3 of 3 · Risk per crossing", go: () => { S.lens = "rate"; S.bg = "none"; }}
 ];
+function offShare(pred) {
+  const g = P.filter(p => pred(p) && S.sev.has(p.fatal) && p.year >= S.y0 && p.year <= S.y1);
+  return g.length ? [100 * g.filter(p => !p.on_hin).length / g.length, g.length] : [null, 0];
+}
+function stepLabels(R) {
+  const n = R.sel.length, ag = GROUPS.filter(g => S.ages.has(g));
+  $("st0").textContent = n ? `Count: ${n} victims, ${fmt(100 * R.off / n, 0)}% off the HIN` : "Count: no victims in this selection";
+  if (ag.length === 4) {
+    const [a] = offShare(p => p.grp === "75+"), [b] = offShare(p => p.grp !== "75+");
+    $("st1").textContent = `Ages: 75+ ${fmt(a, 0)}% off the HIN vs ${fmt(b, 0)}% for others`;
+  } else {
+    const [a] = offShare(p => S.ages.has(p.grp)), [b, nb] = offShare(p => !S.ages.has(p.grp));
+    $("st1").textContent = `Ages: ${ag.map(g => GLAB[g]).join(" + ")} ${fmt(a, 0)}% off the HIN` + (nb ? ` vs ${fmt(b, 0)}% for others` : "");
+  }
+  const top = Object.values(R.nh).filter(r => r.exp > 0 && r.k >= 3).sort((a, b) => b.rate - a.rate)[0];
+  $("st2").textContent = top ? `Per crossing: highest in ${top.name} (${fmt(top.rate, 2)})` : `Per crossing: ${fmt(R.city, 2)} citywide`;
+}
 function goStep(i) {
   S.step = i; S.sel = null; STEPS[i].go();
   document.querySelector(`input[name=bg][value=${S.bg}]`).checked = true;
