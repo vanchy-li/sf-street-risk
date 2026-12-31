@@ -66,7 +66,7 @@ button{font:inherit;cursor:pointer}
 .center{padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .mapwrap{position:relative;flex:1;min-height:470px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 #map{position:absolute;inset:0;background:#E3E6EA}
-.note{position:absolute;top:12px;left:12px;z-index:500;max-width:330px;background:var(--asphalt);color:#fff;border-radius:6px;padding:10px 12px;font-size:13px;line-height:1.45}
+.note{position:absolute;top:12px;left:12px;z-index:500;max-width:380px;background:var(--asphalt);color:#fff;border-radius:6px;padding:10px 12px;font-size:13px;line-height:1.45}
 .note .mono{color:var(--coral);font-size:10px;display:block;margin-bottom:2px}
 .legend{position:absolute;bottom:12px;left:12px;z-index:500;background:rgba(250,248,245,.95);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:12px;max-width:260px}
 .legend .row{display:flex;align-items:center;gap:7px;margin:3px 0}
@@ -160,7 +160,7 @@ tr.sel{background:#FBEDE5}
     </div>
     <h2>Years</h2>
     <div class="years"><label class="sr" for="y0">From year</label><select id="y0"></select><span>to</span><label class="sr" for="y1">To year</label><select id="y1"></select></div>
-    <div class="hint">Risk-per-crossing exposure assumes the full six years.</div>
+    <div class="hint">Risk-per-crossing exposure scales with the years selected.</div>
     <h2>Background</h2>
     <label class="layer"><input type="radio" name="bg" value="none" checked> Plain</label>
     <label class="layer"><input type="radio" name="bg" value="share"> Share of residents 65+</label>
@@ -173,7 +173,7 @@ tr.sel{background:#FBEDE5}
   <section class="center">
     <div class="mapwrap">
       <div id="map" role="application" aria-label="Map of San Francisco"></div>
-      <div class="note" id="note" hidden><span class="mono" id="note-k"></span><span id="note-t"></span></div>
+      <div class="note" id="note" aria-live="polite"><span class="mono" id="note-k"></span><span id="note-t"></span></div>
       <div class="legend" id="legend"></div>
     </div>
     <div class="tablewrap">
@@ -197,7 +197,7 @@ tr.sel{background:#FBEDE5}
     <ul>
       <li>Pedestrian victims with a severe or fatal injury, 2020–2025, from SFPD crash reports (DataSF, Victims Involved). Ages grouped at time of crash.</li>
       <li>On the HIN = crash point within 25 m of a 2024 High Injury Network segment (DataSF / SFDPH).</li>
-      <li>Risk per crossing = victims at an intersection ÷ estimated pedestrian crossings (SFMTA pedestrian volume model × 6 years), summed by Analysis Neighborhood. Only crashes within 30 m of a modelled intersection count; intervals use Byar's approximation to the exact Poisson interval.</li>
+      <li>Risk per crossing = victims at an intersection ÷ estimated pedestrian crossings (SFMTA pedestrian volume model × number of years selected), summed by Analysis Neighborhood. Only crashes within 30 m of a modelled intersection count; intervals use Byar's approximation to the exact Poisson interval.</li>
       <li>Background: ACS 2019–2023 table B01001 on Census 2023 cartographic tracts. Data accessed <span id="acc"></span>. Code: <a href="https://github.com/vanchy-li/sf-street-risk">github.com/vanchy-li/sf-street-risk</a>.</li>
     </ul>
   </div>
@@ -240,13 +240,15 @@ function compute() {
   const sel = P.filter(inSel);
   const off = sel.filter(p => !p.on_hin).length;
   const atInt = sel.filter(p => p.int).length;
-  const city = atInt / EXP_TOTAL;
+  const yf = (S.y1 - S.y0 + 1) / 6;               /* exposure = annual crossings x years selected */
+  const city = atInt / (EXP_TOTAL * yf);
   const nh = {};
   NH.forEach(n => nh[n.nhood] = {name: n.nhood, exp: n.exp, n: 0, k: 0, off: 0});
   sel.forEach(p => { const r = nh[p.nh]; if (!r) return; r.n++; if (p.int) r.k++; if (!p.on_hin) r.off++; });
   Object.values(nh).forEach(r => {
-    r.rate = r.exp > 0 ? r.k / r.exp : null;
-    const [lo, hi] = pois(r.k); r.lo = r.exp > 0 ? lo / r.exp : null; r.hi = r.exp > 0 ? hi / r.exp : null;
+    const ex = r.exp * yf;
+    r.rate = ex > 0 ? r.k / ex : null;
+    const [lo, hi] = pois(r.k); r.lo = ex > 0 ? lo / ex : null; r.hi = ex > 0 ? hi / ex : null;
     r.above = r.lo != null && r.lo > city && r.k > 0;
   });
   return {sel, off, atInt, city, nh};
@@ -386,9 +388,37 @@ function drawTable(R) {
   }
 }
 
+function takeaway(R) {
+  const ag = GROUPS.filter(g => S.ages.has(g)), all = ag.length === 4;
+  const who = all ? "pedestrians" : `pedestrians aged ${ag.map(g => GLAB[g]).join(" and ")}`;
+  const yrs = S.y0 === S.y1 ? `${S.y0}` : `${S.y0}–${S.y1}`;
+  const sev = S.sev.size === 2 ? "killed or seriously injured" : (S.sev.has(1) ? "killed" : "seriously injured");
+  const n = R.sel.length;
+  if (!n) return `No ${who} were ${sev} in ${yrs}. Widen the filters.`;
+  if (S.lens === "count") {
+    let t = `${n} ${who} were ${sev} in ${yrs}; ${fmt(100 * R.off / n, 0)}% were hit off the High Injury Network`;
+    if (!all) {
+      const rest = P.filter(p => !S.ages.has(p.grp) && S.sev.has(p.fatal) && p.year >= S.y0 && p.year <= S.y1);
+      const ro = rest.filter(p => !p.on_hin).length;
+      if (rest.length) t += `, compared with ${fmt(100 * ro / rest.length, 0)}% of other ages`;
+    }
+    t += ".";
+    if (n < 30) t += " Small group: treat the share as rough.";
+    return t;
+  }
+  const rows = Object.values(R.nh).filter(r => r.exp > 0 && r.k >= 3).sort((a, b) => b.rate - a.rate).slice(0, 3);
+  const above = Object.values(R.nh).filter(r => r.above).length;
+  let t = `Per 100 million crossings, ${fmt(R.city, 2)} ${who} were ${sev} citywide in ${yrs}.`;
+  if (rows.length) t += ` Highest (3+ victims): ${rows.map(r => `${r.name} ${fmt(r.rate, 2)}`).join(", ")}.`;
+  t += above ? ` ${above} neighborhood${above > 1 ? "s sit" : " sits"} clearly above the city rate.` : " No neighborhood is clearly above the city rate.";
+  return t;
+}
+
 function render() {
   const R = compute();
   drawKpis(R); drawMap(R); drawPanel(R); drawTable(R);
+  if (S.step === null) { $("note-k").textContent = "Key takeaway · updates with your filters"; $("note-t").textContent = takeaway(R); }
+  else { $("note-k").textContent = STEPS[S.step].k; $("note-t").textContent = STEPS[S.step].t; }
   $("lens-count").setAttribute("aria-pressed", S.lens === "count"); $("lens-rate").setAttribute("aria-pressed", S.lens === "rate");
   $("lens-hint").textContent = S.lens === "count" ? "Victims as points, with the High Injury Network." : "Neighborhoods shaded by victims per 100 million pedestrian crossings.";
   document.querySelectorAll("#ages .chip").forEach(b => b.setAttribute("aria-pressed", S.ages.has(b.dataset.g)));
@@ -417,15 +447,14 @@ const STEPS = [
 function goStep(i) {
   S.step = i; S.sel = null; STEPS[i].go();
   document.querySelector(`input[name=bg][value=${S.bg}]`).checked = true;
-  $("note").hidden = false; $("note-k").textContent = STEPS[i].k; $("note-t").textContent = STEPS[i].t;
   HOME();
   render();
 }
 document.querySelectorAll(".step").forEach(b => b.onclick = () => goStep(+b.dataset.step));
-$("skip").onclick = () => { S.step = null; $("note").hidden = true; render(); };
+$("skip").onclick = () => { S.step = null; render(); };
 
 /* ---------- controls ---------- */
-const leaveTour = () => { if (S.step !== null) { S.step = null; $("note").hidden = true; } };
+const leaveTour = () => { S.step = null; };
 $("lens-count").onclick = () => { leaveTour(); S.lens = "count"; render(); };
 $("lens-rate").onclick = () => { leaveTour(); S.lens = "rate"; render(); };
 document.querySelectorAll("#ages .chip").forEach(b => b.onclick = () => { leaveTour(); const g = b.dataset.g; S.ages.has(g) ? S.ages.delete(g) : S.ages.add(g); if (!S.ages.size) S.ages.add(g); render(); });

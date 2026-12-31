@@ -38,6 +38,11 @@ pts["int"] = pts.index.isin(near.index).astype(int)          # 1 = 30 m 内有�
 nbh = gpd.read_file(RAW / "analysis_neighborhoods.geojson").to_crs(CRS_M)
 inn = gpd.sjoin(pts[["geometry"]], nbh[["nhood", "geometry"]], predicate="within")
 pts["nh"] = inn[~inn.index.duplicated()]["nhood"].reindex(pts.index).fillna("")
+# 对上路口的事故，用路口所在的街区 (与第 4 步的风险率计算一致；边界上的事故才会不同)
+pv_nh = gpd.sjoin(pv[["geometry"]], nbh[["nhood", "geometry"]], predicate="within")["nhood"]
+pv_nh = pv_nh[~pv_nh.index.duplicated()]
+near = near[~near.index.duplicated()]
+pts.loc[near.index, "nh"] = near["index_right"].map(pv_nh).fillna(pts.loc[near.index, "nh"])
 
 # 2) 每个街区的暴露量 (亿人次) ------------------------------------------------
 expo = gpd.sjoin(pv, nbh, predicate="within").groupby("nhood")["MODEL6_VOL"].sum() * YEARS / 1e8
