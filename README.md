@@ -6,7 +6,7 @@
 
 *Pedestrians aged 65+ killed or seriously injured (KSI), 2020–2025, from SFPD crash reports. Teal circles: within 25 m of the 2024 High Injury Network (HIN). Orange triangles: off the HIN. Tracts shaded by share of residents aged 65+ (ACS 2019–2023).*
 
-**[Explore the interactive map →](https://vanchy-li.github.io/sf-street-risk/)** (hover over a point for the year, injury, age and intersection)
+**[Open the risk explorer →](https://vanchy-li.github.io/sf-street-risk/explorer/)** (guided three-step tour; switch between count and risk per crossing, filter by age, click a neighborhood) · [simple interactive map](https://vanchy-li.github.io/sf-street-risk/)
 
 ## Why this question
 
